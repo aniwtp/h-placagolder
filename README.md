@@ -25,11 +25,11 @@ cargo test
 
 ## JS/TS
 
-Библиотека без зависимостей, ~14 KB UMD-сборка (+ `.d.ts`).
+Библиотека без зависимостей, минифицированная сборка ~6 KB (3 KB gzip).
 
 ```bash
 npm install
-npm run build   # tsc -> dist/
+npm run build   # esbuild -> dist/ (IIFE + CJS) + tsc -> .d.ts
 ```
 
 ### CDN / `<script>`
