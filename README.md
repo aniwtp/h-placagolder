@@ -25,7 +25,7 @@ cargo test
 
 ## JS/TS
 
-Библиотека без зависимостей, минифицированная сборка ~6 KB (3 KB gzip).
+Библиотека без зависимостей, минифицированная сборка ~5 KB (2.5 KB gzip).
 
 ```bash
 npm install
@@ -59,8 +59,6 @@ render(canvasEl, bytes);                  // рисует в <canvas>
 | `load(img, src, hash, opts?)` | ставит плейсхолдер в `img` и грузит `src`; колбэки `onLoad` / `onError` |
 | `url(hash, w, h, opts?)` | `data:` URL PNG-плейсхолдера |
 | `render(canvas, hash, opts?)` | рендер в существующий `<canvas>` |
-| `parseBytes(hash)` | packed-байты → палитра |
-| `seedFromBytes(hash)` | детерминированный seed из хеша |
 
 Опции: `width`, `height`, `softness`, `blur`, `seed`, `maxDim`.
 

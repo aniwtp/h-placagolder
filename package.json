@@ -14,7 +14,7 @@
     "build": "npm run build:iife && npm run build:cjs && npm run build:types",
     "build:iife": "esbuild src/color-placeholder.ts --bundle --minify --format=iife --global-name=ColorPlaceholder --target=es2019 \"--banner:js=/*! color-placeholder v0.1.0 | MIT */\" --outfile=dist/color-placeholder.js",
     "build:cjs": "esbuild src/color-placeholder.ts --bundle --minify --format=cjs --target=es2019 --outfile=dist/color-placeholder.cjs",
-    "build:types": "tsc --emitDeclarationOnly --declaration",
+    "build:types": "tsc --declaration --emitDeclarationOnly --noEmit false",
     "prepare": "npm run build",
     "test": "cargo test"
   },

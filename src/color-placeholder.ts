@@ -1,22 +1,6 @@
-/*!
- * color-placeholder — vanilla TS library, no dependencies.
- *
- * Renders a blurred OKLCH mesh placeholder from a packed palette hash
- * (output of Rust `pack_palette`: 2 bytes BE per color, h:6|l:5|c:5)
- * and can show it in an <img> while the real image is loading.
- *
- * Usage:
- *   import { render, url, load } from 'color-placeholder';
- *   // or <script src="color-placeholder.js"></script> -> global ColorPlaceholder
- *
- *   const bytes = new Uint8Array([139, 130, 214, 132, ...]); // pack_palette output
- *   const dataUrl = ColorPlaceholder.url(bytes, 480, 320);
- *   ColorPlaceholder.load(imgEl, realImageUrl, bytes);
- */
-
-const MAX_C = 0.4; // как в Rust: c_u8 = chroma / MAX_C * 255
-const BASE_W = 0.02; // вес базового среднего цвета (страховка от дыр у краёв)
-const MESH_MAX_DIM = 96; // разрешение низкополигонного поля
+const MAX_C = 0.4;
+const BASE_W = 0.02;
+const MESH_MAX_DIM = 96;
 
 type HashBytes = Uint8Array | number[];
 
@@ -51,23 +35,18 @@ interface Cell {
   y: number;
 }
 
-// ---------------- LUT ----------------
 const EXP_LUT = new Float32Array(257);
 for (let i = 0; i <= 256; i++) EXP_LUT[i] = Math.exp(-(i * 6.25) / 256);
 
 const LIN2SRGB = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) {
   const c = i / 4095;
-  const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-  LIN2SRGB[i] = Math.round(Math.min(1, Math.max(0, s)) * 255);
+  LIN2SRGB[i] = Math.round(
+    Math.min(1, Math.max(0, c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)) * 255,
+  );
 }
-function lin2srgb(c: number): number {
-  if (c <= 0) return 0;
-  if (c >= 1) return 255;
-  return LIN2SRGB[(c * 4095 + 0.5) | 0];
-}
+const lin2srgb = (c: number) => (c <= 0 ? 0 : c >= 1 ? 255 : LIN2SRGB[(c * 4095 + 0.5) | 0]);
 
-// ---------------- переиспользуемые буферы ----------------
 let scratchN = 0;
 let fieldBuf: Float32Array | null = null;
 let tmpBuf: Float32Array | null = null;
@@ -76,31 +55,35 @@ let meshCv: HTMLCanvasElement | null = null;
 let meshCtx: CanvasRenderingContext2D | null = null;
 let meshImg: ImageData | null = null;
 
-// ---------------- палитра: packed байты BE, h:6|l:5|c:5 ----------------
 function mkPoint(h: number, l: number, c: number): Point {
-  const hDeg = (h / 255) * 360;
+  const rad = ((h / 255) * 360 * Math.PI) / 180;
   const C = (c / 255) * MAX_C;
-  const rad = (hDeg * Math.PI) / 180;
   return { h, l, c, L: l / 255, a: C * Math.cos(rad), b: C * Math.sin(rad) };
 }
-function decodeU16(v: number): Point {
-  const h6 = (v >> 10) & 63,
-    l5 = (v >> 5) & 31,
-    c5 = v & 31;
-  return mkPoint((h6 << 2) | (h6 >> 4), (l5 << 3) | (l5 >> 2), (c5 << 3) | (c5 >> 2));
-}
-// Единственный вход: список байтов (Uint8Array | number[]) — вывод pack_palette.
-export function parseBytes(bytes: HashBytes): Point[] {
+
+function parseBytes(bytes: HashBytes): Point[] {
   const arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
-  if (arr.length === 0) throw new Error('Пустой хеш палитры.');
-  if (arr.length % 2 !== 0)
-    throw new Error(`Packed-байты: нужно чётное количество, получено ${arr.length}.`);
   const pts: Point[] = [];
-  for (let i = 0; i < arr.length; i += 2) pts.push(decodeU16((arr[i] << 8) | arr[i + 1]));
+  for (let i = 0; i + 1 < arr.length; i += 2) {
+    const v = (arr[i] << 8) | arr[i + 1];
+    const h6 = (v >> 10) & 63,
+      l5 = (v >> 5) & 31,
+      c5 = v & 31;
+    pts.push(mkPoint((h6 << 2) | (h6 >> 4), (l5 << 3) | (l5 >> 2), (c5 << 3) | (c5 >> 2)));
+  }
   return pts;
 }
 
-// ---------------- раскладка: best-candidate scatter + seeded RNG ----------------
+function seedFromBytes(bytes: HashBytes): number {
+  let h = 0x811c9dc5;
+  const arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  for (let i = 0; i < arr.length; i++) {
+    h ^= arr[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return function () {
@@ -110,16 +93,6 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-// Детерминированный seed из самих байтов хеша: одна палитра → одна раскладка.
-export function seedFromBytes(bytes: HashBytes): number {
-  let h = 0x811c9dc5;
-  const arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
-  for (let i = 0; i < arr.length; i++) {
-    h ^= arr[i];
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
 }
 
 function makeLayout(points: Point[], cellCount: number, seed: number, aspect: number): Cell[] {
@@ -152,65 +125,42 @@ function makeLayout(points: Point[], cellCount: number, seed: number, aspect: nu
   return cells;
 }
 
-// ---------------- box blur, interleaved stride 3, края — clamp ----------------
-function boxBlurH(src: Float32Array, dst: Float32Array, w: number, h: number, r: number): void {
+function boxBlur(
+  src: Float32Array,
+  dst: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+  vertical: boolean,
+): void {
+  const [ow, oh] = vertical ? [h, w] : [w, h];
   const iw = 1 / (2 * r + 1);
-  for (let y = 0; y < h; y++) {
-    const base = y * w * 3;
+  for (let a = 0; a < oh; a++) {
     let s0 = 0,
       s1 = 0,
       s2 = 0;
+    const idx = (b: number) => (vertical ? b * w * 3 + a * 3 : a * w * 3 + b * 3);
     for (let k = -r; k <= r; k++) {
-      const x = k < 0 ? 0 : k >= w ? w - 1 : k;
-      const i = base + x * 3;
+      const b = k < 0 ? 0 : k >= ow ? ow - 1 : k;
+      const i = idx(b);
       s0 += src[i];
       s1 += src[i + 1];
       s2 += src[i + 2];
     }
-    for (let x = 0; x < w; x++) {
-      const o = base + x * 3;
+    for (let b = 0; b < ow; b++) {
+      const o = idx(b);
       dst[o] = s0 * iw;
       dst[o + 1] = s1 * iw;
       dst[o + 2] = s2 * iw;
-      const ia = base + (x + r + 1 >= w ? w - 1 : x + r + 1) * 3;
-      const ib = base + (x - r < 0 ? 0 : x - r) * 3;
-      s0 += src[ia] - src[ib];
-      s1 += src[ia + 1] - src[ib + 1];
-      s2 += src[ia + 2] - src[ib + 2];
-    }
-  }
-}
-function boxBlurV(src: Float32Array, dst: Float32Array, w: number, h: number, r: number): void {
-  const iw = 1 / (2 * r + 1);
-  for (let x = 0; x < w; x++) {
-    const col = x * 3;
-    let s0 = 0,
-      s1 = 0,
-      s2 = 0;
-    for (let k = -r; k <= r; k++) {
-      const y = k < 0 ? 0 : k >= h ? h - 1 : k;
-      const i = y * w * 3 + col;
-      s0 += src[i];
-      s1 += src[i + 1];
-      s2 += src[i + 2];
-    }
-    for (let y = 0; y < h; y++) {
-      const o = y * w * 3 + col;
-      dst[o] = s0 * iw;
-      dst[o + 1] = s1 * iw;
-      dst[o + 2] = s2 * iw;
-      const ya = y + r + 1 >= h ? h - 1 : y + r + 1;
-      const yb = y - r < 0 ? 0 : y - r;
-      const ia = ya * w * 3 + col,
-        ib = yb * w * 3 + col;
-      s0 += src[ia] - src[ib];
-      s1 += src[ia + 1] - src[ib + 1];
-      s2 += src[ia + 2] - src[ib + 2];
+      const i1 = idx(b + r + 1 >= ow ? ow - 1 : b + r + 1);
+      const i2 = idx(b - r < 0 ? 0 : b - r);
+      s0 += src[i1] - src[i2];
+      s1 += src[i1 + 1] - src[i2 + 1];
+      s2 += src[i1 + 2] - src[i2 + 2];
     }
   }
 }
 
-// ---------------- рендер поля: сплат + база + blur + Lab→sRGB ----------------
 function renderField(
   cells: Cell[],
   outW: number,
@@ -317,8 +267,8 @@ function renderField(
 
   if (rLow >= 1) {
     for (let it = 0; it < 2; it++) {
-      boxBlurH(fieldBuf!, tmpBuf!, W, H, rLow);
-      boxBlurV(tmpBuf!, fieldBuf!, W, H, rLow);
+      boxBlur(fieldBuf!, tmpBuf!, W, H, rLow, false);
+      boxBlur(tmpBuf!, fieldBuf!, W, H, rLow, true);
     }
   }
 
@@ -343,7 +293,11 @@ function renderField(
   return { cv: meshCv, sx: M, sy: M, sw: visW, sh: visH };
 }
 
-function renderToCanvas(canvas: HTMLCanvasElement, hash: HashBytes, opts: RenderOptions = {}): HTMLCanvasElement {
+function renderToCanvas(
+  canvas: HTMLCanvasElement,
+  hash: HashBytes,
+  opts: RenderOptions = {},
+): HTMLCanvasElement {
   const width = Math.max(2, opts.width || canvas.width || 480);
   const height = Math.max(2, opts.height || canvas.height || 320);
   const points = parseBytes(hash);
@@ -369,23 +323,26 @@ function renderToCanvas(canvas: HTMLCanvasElement, hash: HashBytes, opts: Render
   return canvas;
 }
 
-// ---------------- публичный API ----------------
-
-/** URL(data:) плейсхолдера — можно сразу присвоить в img.src или CSS background. */
 export function url(hash: HashBytes, width: number, height: number, opts: RenderOptions = {}): string {
   const cv = document.createElement('canvas');
   renderToCanvas(cv, hash, { ...opts, width, height });
   return cv.toDataURL('image/png');
 }
 
-/** Рисует плейсхолдер в <canvas>. */
-export function render(canvas: HTMLCanvasElement, hash: HashBytes, opts: RenderOptions = {}): HTMLCanvasElement {
+export function render(
+  canvas: HTMLCanvasElement,
+  hash: HashBytes,
+  opts: RenderOptions = {},
+): HTMLCanvasElement {
   return renderToCanvas(canvas, hash, opts);
 }
 
-/** Основной сценарий: в <img> сразу ставится плейсхолдер из хеша,
- *  параллельно грузится src; после загрузки он подменяет плейсхолдер. */
-export function load(img: HTMLImageElement, src: string, hash: HashBytes, opts: LoadOptions = {}): HTMLImageElement {
+export function load(
+  img: HTMLImageElement,
+  src: string,
+  hash: HashBytes,
+  opts: LoadOptions = {},
+): HTMLImageElement {
   const w = opts.width || parseInt(img.getAttribute('width'), 10) || 480;
   const h = opts.height || parseInt(img.getAttribute('height'), 10) || 320;
   img.src = url(hash, w, h, opts);
@@ -402,14 +359,6 @@ export function load(img: HTMLImageElement, src: string, hash: HashBytes, opts: 
   return pre;
 }
 
-declare global {
-  interface Window {
-    ColorPlaceholder: typeof api;
-  }
-}
-
-const api = { render, url, load, parseBytes, seedFromBytes };
+const api = { render, url, load };
+if (typeof window !== 'undefined') (window as any).ColorPlaceholder = api;
 export default api;
-
-// UMD-глобал для <script src="..."> подключения.
-if (typeof window !== 'undefined') window.ColorPlaceholder = api;
