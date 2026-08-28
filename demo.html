@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Color Placeholder — CDN demo</title>
+        <style>
+            body {
+                margin: 0;
+                background: #0d1117;
+                color: #d7e2ee;
+                font-family: "Segoe UI", sans-serif;
+                padding: 40px 20px;
+            }
+            .wrap {
+                max-width: 960px;
+                margin: 0 auto;
+            }
+            h1 {
+                font-family: monospace;
+                font-size: 1.3rem;
+                color: #fff;
+            }
+            h1 span {
+                color: #ff5d5d;
+            }
+            p {
+                color: #7b8ba3;
+                line-height: 1.6;
+            }
+            code {
+                background: #131a24;
+                border: 1px solid #223042;
+                border-radius: 4px;
+                padding: 2px 6px;
+                font-size: 0.85em;
+            }
+            .cards {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+                gap: 18px;
+                margin-top: 24px;
+            }
+            .card {
+                background: #131a24;
+                border: 1px solid #223042;
+                border-radius: 10px;
+                overflow: hidden;
+            }
+            .card img {
+                display: block;
+                width: 100%;
+                height: 180px;
+                object-fit: cover;
+            }
+            .card .cap {
+                padding: 10px 14px;
+                font-family: monospace;
+                font-size: 0.72rem;
+                color: #7b8ba3;
+            }
+            .status {
+                margin-top: 18px;
+                font-family: monospace;
+                font-size: 0.78rem;
+                color: #4fd1c5;
+            }
+        </style>
+        <!-- Подключение библиотеки: после публикации замените на
+     <script src="https://cdn.jsdelivr.net/npm/color-placeholder/dist/color-placeholder.js"></script> -->
+        <script src="./dist/color-placeholder.js"></script>
+    </head>
+    <body>
+        <div class="wrap">
+            <h1>color<span>placeholder</span>.demo</h1>
+            <p>
+                В <code>&lt;img&gt;</code> сразу ставится плейсхолдер,
+                отрендеренный из хеша (packed-байты из Rust
+                <code>pack_palette</code>, 2 байта BE на цвет), параллельно
+                начинается загрузка реального изображения — после загрузки оно
+                подменяет плейсхолдер.
+            </p>
+
+            <div class="cards" id="cards"></div>
+            <div class="status" id="status"></div>
+        </div>
+
+        <script>
+            "use strict";
+            // Хеши — просто списки байтов (вывод pack_palette), hex-парсинга в библиотеке больше нет.
+            const items = [
+                {
+                    hash: new Uint8Array([
+                        163, 39, 174, 201, 178, 136, 181, 234, 110, 102, 79, 2,
+                    ]),
+                    src: "https://picsum.photos/id/1015/640/360",
+                },
+                {
+                    hash: new Uint8Array([0xa5, 0x12, 0x3c, 0x77, 0x41, 0x9d]),
+                    src: "https://picsum.photos/id/1016/640/360",
+                },
+                {
+                    hash: new Uint8Array([0x07, 0xe1, 0x55, 0xaa, 0x2b, 0x66]),
+                    src: "https://picsum.photos/id/1018/640/360",
+                },
+            ];
+
+            const wrap = document.getElementById("cards");
+            const status = document.getElementById("status");
+            let done = 0;
+
+            items.forEach((it, i) => {
+                const card = document.createElement("div");
+                card.className = "card";
+                const img = document.createElement("img");
+                img.width = 640;
+                img.height = 360;
+                const cap = document.createElement("div");
+                cap.className = "cap";
+                cap.textContent =
+                    "hash: " +
+                    Array.from(it.hash)
+                        .map((b) => b.toString(16).padStart(2, "0"))
+                        .join("");
+                card.append(img, cap);
+                wrap.appendChild(card);
+
+                ColorPlaceholder.load(img, it.src, it.hash, {
+                    width: 640,
+                    height: 360,
+                    onLoad: () => {
+                        done++;
+                        status.textContent = `загружено ${done}/${items.length}`;
+                    },
+                    onError: () => {
+                        cap.textContent += " · ошибка загрузки";
+                    },
+                });
+            });
+        </script>
+    </body>
+</html>

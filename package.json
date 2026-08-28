@@ -1,0 +1,20 @@
+{
+  "name": "color-placeholder",
+  "version": "0.1.0",
+  "description": "Blurred OKLCH mesh image placeholder from a fixed-size packed palette hash",
+  "license": "MIT",
+  "repository": "github:aniwtp/color-placeholder",
+  "main": "dist/color-placeholder.js",
+  "types": "dist/color-placeholder.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "npm run build",
+    "test": "cargo test"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

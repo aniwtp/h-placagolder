@@ -1,0 +1,14 @@
+# Rust
+/target
+Cargo.lock
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Env / IDE
+.env
+.idea/
+.vscode/
+*.swp

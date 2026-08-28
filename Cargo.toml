@@ -1,0 +1,12 @@
+[package]
+name = "color-placeholder"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Weighted OKLCH palette extraction with fixed-size packed hash output"
+repository = "https://github.com/aniwtp/color-placeholder"
+
+[lib]
+name = "color_placeholder"
+
+[dependencies]

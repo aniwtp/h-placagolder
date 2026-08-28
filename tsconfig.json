@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2019",
+    "module": "UMD",
+    "moduleResolution": "node",
+    "lib": ["DOM", "ES2019"],
+    "declaration": true,
+    "outDir": "dist",
+    "stripInternal": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/color-placeholder.ts"]
+}
